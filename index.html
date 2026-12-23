@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<title>Uoviow — редактор файлов</title>
+<meta name="claude:search" content="Uoviow — редактор файлов в браузере: конфиги, .env, YAML, crontab и статьи Markdown. Окна в стиле macOS, подсветка, свои ядра проверки и резервная копия в JSON.">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<style>.field select{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid #8886;border-radius:8px;background:Canvas;color:CanvasText;font:inherit}.dlg.batch{width:min(640px,100%);max-height:100%;overflow:auto}
+.batch__drop{padding:28px 16px;border:2px dashed var(--line);border-radius:12px;background:var(--surface);color:var(--muted);font:inherit}
+.batch__drop:hover,.batch__drop.is-over{border-color:var(--accent);color:var(--accent)}
+.batch__list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.batch__list li{display:grid;grid-template-columns:1fr 150px auto;gap:6px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.batch__list b{grid-column:1/3;min-width:0;overflow-wrap:anywhere;font-size:13px}
+.batch__list input{min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px}
+.batch__list .desc{grid-column:1}
+.batch__list .rule{grid-column:2/4}
+.batch__list p{grid-column:1/-1;margin:0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.batch__list .target{color:var(--accent);font-weight:600}
+.batch__list small{grid-column:1/-1;color:var(--danger)}
+.batch__list small:empty{display:none}
+@media (max-width:520px){.batch__list .desc,.batch__list .rule{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top__brand">
+    <img class="logo" src="Uoviow.png" alt="Uoviow" width="44" height="44" onerror="this.hidden=true">
+    <!-- Положите файл Uoviow.png рядом с index.html. Пока его нет, логотип просто скрыт. -->
+    
+    <div class="top__title">
+      <h1>Uoviow</h1>
+      <p>Редактор файлов: создайте файл и вставьте в него код. Файлы сохраняются в этом браузере.</p>
+    </div>
+  </div>
+  <div class="top__tools">
+    <div class="top__core" role="group" aria-label="Ядро проверки">
+      <button id="coreBtn" class="btn" type="button">Загрузить ядро</button>
+      <span id="coreName" class="lint__file"></span>
+    </div>
+    <label class="search" for="search">
+      <span class="visually-hidden">Поиск по файлам</span>
+      <input id="search" type="search" placeholder="Найти файл" autocomplete="off">
+    </label>
+    <button id="btnNew" class="btn btn--primary" type="button">Новый файл</button>
+    <button id="themeBtn" class="icon-btn" type="button" aria-label="Сменить тему">
+      <span aria-hidden="true" class="theme-glyph"></span>
+    </button>
+  </div>
+</header>
+
+<main>
+  <div id="grid" class="grid"></div>
+  <p id="empty" class="empty" hidden></p>
+</main>
+
+<!-- Окно файла в стиле macOS -->
+<div id="overlay" class="overlay" hidden>
+  <section id="win" class="win" role="dialog" aria-modal="true" aria-labelledby="winTitle" tabindex="-1">
+    <div class="win__bar">
+      <div class="lights" aria-label="Управление окном">
+        <button id="btnClose" class="light light--close" type="button" aria-label="Закрыть"></button>
+        <button id="btnMin"   class="light light--min"   type="button" aria-label="Свернуть"></button>
+        <button id="btnZoom"  class="light light--zoom"  type="button" aria-label="Развернуть"></button>
+      </div>
+      <h2 id="winTitle" class="win__title"></h2>
+      <span class="win__spacer"></span>
+      <span id="mdSwitch" class="mdsw" role="group" aria-label="Вид файла" hidden><button type="button" data-md="0">Код</button><button type="button" data-md="1">Статья</button></span>
+    </div>
+
+    <p id="extWarn" class="extwarn" role="alert" hidden></p>
+
+    <div id="coreBar" class="corebar" role="toolbar" aria-label="Кнопки ядра" hidden></div>
+    <p id="coreNote" class="corenote" hidden></p>
+    <div id="coreGrid" class="coregrid" hidden></div>
+
+    <div class="win__body">
+      <article id="mdView" class="mdview" tabindex="0" hidden></article>
+      <div class="pane pane--edit">
+        <div class="editor">
+          <pre id="gutter" class="editor__gutter" aria-hidden="true"></pre>
+          <div class="editor__wrap">
+            <pre id="hl" class="editor__hl" aria-hidden="true"></pre>
+            <textarea id="editor" class="editor__area" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" placeholder="Вставьте сюда код" aria-label="Код файла"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- Боковая панель проверки: сюда ядро присылает ошибки и предупреждения -->
+      <aside id="lint" class="lint" aria-label="Проверка кода">
+        <header class="lint__head">
+          <h3 class="lint__title">Проверка</h3>
+          <span id="lintState" class="lint__state"></span>
+        </header>
+        <div class="lint__filters" role="group" aria-label="Фильтр по важности">
+          <button class="chip chip--error"   type="button" data-sev="error"   aria-pressed="true"><i></i>Ошибки <b id="cError">0</b></button>
+          <button class="chip chip--warning" type="button" data-sev="warning" aria-pressed="true"><i></i>Предупр. <b id="cWarning">0</b></button>
+          <button class="chip chip--info"    type="button" data-sev="info"    aria-pressed="true"><i></i>Заметки <b id="cInfo">0</b></button>
+        </div>
+        <ol id="lintList" class="lint__list" aria-live="polite"></ol>
+        <div id="lintEmpty" class="lint__empty" hidden></div>
+        <p id="lintNote" class="lint__note" hidden><span>Это макет, данные примерные</span><button id="lintDemoOff" class="link-btn" type="button">Скрыть</button></p>
+      </aside>
+    </div>
+
+    <footer class="win__status">
+      <input id="stPath" class="win__path mono" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="Указать путь к файлу…" aria-label="Расположение файла (Enter — сохранить, Esc — отмена)" title="Расположение файла: Enter — сохранить, Esc — отмена">
+      <span id="stInfo"></span>
+      <span class="win__status-actions">
+        <button id="btnLint" class="link-btn" type="button" aria-pressed="true">Проверка</button>
+        <button id="btnCopy" class="link-btn" type="button">Копировать</button>
+        <button id="btnDelete" class="link-btn link-btn--danger" type="button">Удалить</button>
+      </span>
+    </footer>
+  </section>
+</div>
+
+<div id="coresOverlay" class="overlay" hidden>
+  <section id="coresWin" class="win cores" role="dialog" aria-modal="true" aria-labelledby="coresTitle" tabindex="-1">
+    <div class="win__bar">
+      <div class="lights" aria-label="Управление окном">
+        <button id="coresClose" class="light light--close" type="button" aria-label="Закрыть"></button>
+        <button id="coresMin" class="light light--min" type="button" aria-label="Свернуть"></button>
+        <button id="coresZoom" class="light light--zoom" type="button" aria-label="Развернуть"></button>
+      </div>
+      <h2 id="coresTitle" class="win__title">Ядра проверки</h2>
+      <span class="win__spacer"></span>
+    </div>
+    <div class="cores__body">
+      <table class="cores__table">
+        <thead><tr><th>Название</th><th>Файлы</th><th><span class="visually-hidden">Действие</span></th></tr></thead>
+        <tbody id="coreRows"></tbody>
+      </table>
+      <div class="cores__add"><button id="coreAdd" class="btn btn--primary" type="button">Создать ядро</button></div>
+      <p id="coreErr" class="top__err" role="alert" hidden></p>
+    </div>
+  </section>
+</div>
+
+<div id="batchOverlay" class="overlay" hidden>
+  <section class="dlg batch" role="dialog" aria-modal="true" aria-labelledby="batchTitle">
+    <h2 id="batchTitle">Новое ядро</h2>
+    <label class="field">Название ядра<input id="newCoreName" type="text" maxlength="60" autocomplete="off" placeholder="Статьи"></label>
+    <label class="field">Для каких файлов<input id="newCoreRule" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder=".md"></label>
+    <button id="batchDrop" class="batch__drop" type="button">Перетащите сюда файлы этого ядра или нажмите, чтобы выбрать</button>
+    <input id="batchFile" type="file" accept=".js,.mjs,.txt" multiple hidden>
+    <ul id="batchList" class="batch__list"></ul>
+    <p id="batchInfo" role="status" style="margin:0;font-size:13px"></p>
+    <div class="dlg__actions">
+      <button id="batchCancel" class="btn" type="button">Отмена</button>
+      <button id="batchOk" class="btn btn--primary" type="button" disabled>Создать</button>
+    </div>
+  </section>
+</div>
+
+<div id="ruleOverlay" class="overlay" hidden>
+  <form id="ruleForm" class="dlg" role="dialog" aria-modal="true" aria-labelledby="ruleTitle">
+    <h2 id="ruleTitle">Изменить ядро</h2>
+    <label class="field" for="ruleName">Название файла ядра
+      <input id="ruleName" type="text" maxlength="60" required autocomplete="off">
+    </label>
+    <label class="field" for="ruleType">Назначение ядра
+      <select id="ruleType">
+        <option value="ext">Расширение файла</option>
+        <option value="name">Без расширения (имя файла)</option>
+        <option value="other">Особое правило (маска, путь, #!, *)</option>
+      </select>
+    </label>
+    <label class="field" for="ruleKey">Значение
+      <input id="ruleKey" type="text" maxlength="200" required autocomplete="off" spellcheck="false">
+    </label>
+    <div class="dlg__actions">
+      <button id="ruleCancel" class="btn" type="button">Отмена</button>
+      <button class="btn btn--primary" type="submit">Сохранить</button>
+    </div>
+  </form>
+</div>
+
+<div id="srcOverlay" class="overlay" hidden>
+  <section id="srcWin" class="win" role="dialog" aria-modal="true" aria-labelledby="srcTitle" tabindex="-1">
+    <div class="win__bar">
+      <div class="lights" aria-label="Управление окном">
+        <button id="srcClose" class="light light--close" type="button" aria-label="Закрыть"></button>
+        <button id="srcMin" class="light light--min" type="button" aria-label="Свернуть"></button>
+        <button id="srcZoom" class="light light--zoom" type="button" aria-label="Развернуть"></button>
+      </div>
+      <h2 id="srcTitle" class="win__title"></h2>
+      <span class="win__spacer"></span>
+    </div>
+    <p id="srcErr" class="extwarn" role="alert" hidden></p>
+    <div class="win__body">
+      <div class="pane pane--edit">
+        <div class="editor">
+          <pre id="srcGutter" class="editor__gutter" aria-hidden="true"></pre>
+          <div class="editor__wrap">
+            <pre id="srcHl" class="editor__hl" aria-hidden="true"></pre>
+            <textarea id="srcArea" class="editor__area" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Код ядра"></textarea>
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer class="win__status">
+      <span id="srcInfo"></span>
+      <span class="win__status-actions">
+        <button id="srcSave" class="link-btn" type="button">Сохранить</button>
+        <button id="srcCopy" class="link-btn" type="button">Копировать</button>
+      </span>
+    </footer>
+  </section>
+</div>
+
+<!-- Диалог «Новый файл» -->
+<div id="newOverlay" class="overlay" hidden>
+  <form id="newForm" class="dlg" role="dialog" aria-modal="true" aria-labelledby="newTitle">
+    <h2 id="newTitle">Новый файл</h2>
+    <label class="field" for="newName">Название
+      <input id="newName" type="text" maxlength="60" required autocomplete="off" placeholder="nginx.conf">
+    </label>
+    <label class="field" for="newPath">Путь <small>необязательно</small>
+      <input id="newPath" type="text" maxlength="200" autocomplete="off" placeholder="/etc/nginx/conf.d/site.conf">
+    </label>
+    <div class="dlg__actions">
+      <button id="newCancel" class="btn" type="button">Отмена</button>
+      <button class="btn btn--primary" type="submit">Создать</button>
+    </div>
+  </form>
+</div>
+
+<footer class="foot">
+  <span class="foot__copy">© Uoviow · файлы хранятся только в вашем браузере</span>
+  <nav class="foot__nav" aria-label="Страницы и резервная копия">
+    <a class="btn btn--sm" href="rules.html">Правила</a>
+    <a class="btn btn--sm" href="core.html">Ядро проверки</a>
+    <button id="btnExport" class="btn btn--sm" type="button">Скачать все файлы</button>
+    <button id="btnImport" class="btn btn--sm" type="button">Загрузить из копии</button>
+    <input id="importFile" type="file" accept=".json,application/json" hidden>
+  </nav>
+</footer>
+
+<nav id="dock" class="dock" aria-label="Свёрнутые окна" hidden></nav>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="js/app.js"></script>
+
+
+</body>
+</html>
